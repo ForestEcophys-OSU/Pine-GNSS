@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.metolius.gnsspull</string>
+
+    <!-- EDIT: absolute path to run_gnss.sh -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/CHANGEME/Pine-GNSS/run_gnss.sh</string>
+    </array>
+
+    <!-- 8:00 local, every day. Change Hour/Minute to taste. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key><integer>8</integer>
+        <key>Minute</key><integer>0</integer>
+    </dict>
+
+    <!-- If the Mac was asleep or logged out at 8:00, run at the next login. -->
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/CHANGEME/Pine-GNSS/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/CHANGEME/Pine-GNSS/launchd.err.log</string>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/CHANGEME/Pine-GNSS</string>
+
+    <!-- Don't fight the machine for bandwidth on wake. -->
+    <key>LowPriorityIO</key>
+    <true/>
+    <key>Nice</key>
+    <integer>5</integer>
+</dict>
+</plist>

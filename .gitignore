@@ -1,7 +1,27 @@
-.Rproj.user
-.Rhistory
-.RData
-.Ruserdata
-/Users/ger/.boxr-oauth
-**/.DS_store
+# Virtual environment
+.venv/
+venv/
+
+# Environment files
+.env
+
+# Byte-code files
+__pycache__/
+*.pyc
+
+# IDE-specific files (optional, as the .vscode folder can contain shared settings)
+.vscode/
 .DS_Store
+
+# Credentials - receivers.yaml holds SSH passwords. Never commit it.
+*.yaml
+*.key
+id_*
+!id_*.pub
+
+# Runtime state and data
+pull.log
+manifest.json
+gnss_staging/
+*.zip
+*.part
