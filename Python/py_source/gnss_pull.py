@@ -402,7 +402,15 @@ def wait_for_host(host: str, port: int, timeout: float = 60.0) -> bool:
 
 def open_sftp(rx: Receiver) -> tuple[paramiko.SSHClient, paramiko.SFTPClient]:
     client = paramiko.SSHClient()
-    client.load_system_host_keys()
+
+    # Every Reach in hotspot mode answers on the same address (192.168.42.1)
+    # with its own host key, so a saved key for one unit makes the next one
+    # look like an impersonation attempt and the connection is refused.
+    # For hotspot receivers, skip known_hosts entirely: identity there comes
+    # from which access point you joined, not from the address.
+    if rx.mode != "hotspot":
+        client.load_system_host_keys()
+
     # Receivers are frequently reimaged and rarely have stable host keys.
     # Swap this for RejectPolicy + a known_hosts file if your security posture
     # requires it.

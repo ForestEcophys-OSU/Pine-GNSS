@@ -52,9 +52,19 @@ Notes:
 Check the port is open, then log in by hand:
  
 ```bash
+# Me6
 # Young foot print: ReachJ
 nc -zv 166.140.15.131 2202
 sftp -P 2202 reach@166.140.15.131
+
+# Me4
+# Tower: ReachMC
+nc -zv 166.148.84.97 2204
+sftp -P 2204 reach@166.148.84.97
+
+# Flox trees: ReachMD
+nc -zv 166.148.84.97 2203
+sftp -P 2203 reach@166.148.84.97
 
 # Mixed aged foot print: ReachH
 nc -zv 166.148.84.97 2202
@@ -102,15 +112,25 @@ cellular this matters:
 ```bash
 python Python/py_source/gnss_pull.py --config receivers.yaml --adopt-existing
 ```
- 
+
 Read-only. Nothing is moved or deleted.
- 
+
+For receivers in the lab, always change the receiver name at the end!!!
+```bash
+python Python/py_source/gnss_pull.py --config receivers.yaml --adopt-existing --receiver Reach-08
+``` 
+
 **Check destinations.** Prints paths, transfers nothing:
  
 ```bash
 python Python/py_source/gnss_pull.py --config receivers.yaml --dry-run
 ```
- 
+
+For receivers in the lab, always change the receiver name at the end!!!
+```bash
+python Python/py_source/gnss_pull.py --config receivers.yaml --dry-run --receiver Reach-08
+``` 
+
 Paths shown are the staging directory, not Box. Box is written during the
 upload phase, which `--dry-run` skips.
  
@@ -373,16 +393,42 @@ Then set `key_file` in the config and delete the `password` line.
 # Young foot print: ReachJ
 cat ~/.ssh/id_ed25519.pub | ssh -p 2202 reach@166.140.15.131 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
 
+# Me4
 # Mixed aged foot print: ReachH
 cat ~/.ssh/id_ed25519.pub | ssh -p 2202 reach@166.148.84.97 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
 
 # Old growth foot prin: ReachI
 cat ~/.ssh/id_ed25519.pub | ssh -p 2201 reach@166.148.84.97 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
 
+# Tower: ReachMC
+cat ~/.ssh/id_ed25519.pub | ssh -p 2204 reach@166.148.84.97 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
+
+# Flox trees: ReachMC
+cat ~/.ssh/id_ed25519.pub | ssh -p 2203 reach@166.148.84.97 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
+
 # Lab receiver Reach-08
 cat ~/.ssh/id_ed25519.pub | ssh -p 22 reach@192.168.42.1 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
 ```
+
+If you need to edit the key file
  
+ ```bash
+# Open the config file
+nano ~/.ssh/config
+
+ # Paste the following
+Host 192.168.42.1
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+
+# To save and close the file: Ctrl+O, Enter, Ctrl+X
+# Then
+chmod 600 ~/.ssh/config
+
+# Then run the key generator
+cat ~/.ssh/id_ed25519.pub | ssh reach@192.168.42.1 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
+ ```
+
 ---
 
 ## 12. Troubleshooting

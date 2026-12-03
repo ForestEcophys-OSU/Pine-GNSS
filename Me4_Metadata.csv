@@ -1,0 +1,7 @@
+site,receiver,sky,forest,start_date,end_date,notes
+Me4,Reach-tower-ME4,TRUE,FALSE,2025-10-02,2026-03-15,tower gnss receiver
+Me4,Reach-08,TRUE,FALSE,2026-05-20,2026-09-07,tower gnss receiver
+Me4,ReachT-Me4,TRUE,FALSE,2026-09-08,2026-11-01,tower gnss receiver
+Me4,MC,TRUE,FALSE,2026-11-02,,tower gnss receiver
+Me4,H,FALSE,TRUE,2026-05-20,,Mixed stand
+Me4,I,FALSE,TRUE,2026-05-20,,Old growth stand

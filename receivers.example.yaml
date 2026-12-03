@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------------------
+# gnss_pull.py - Metolius GNSS / VOD
+# Copy to receivers.yaml, then: chmod 600 receivers.yaml
+# ---------------------------------------------------------------------------
+
+staging_dir: "~/gnss_staging"
+manifest: "~/gnss_staging/manifest.json"
+
+box:
+  mode: drive
+  drive_root: auto
+  drive_subpath: "Project_MetoliusGNSS/VOD/Data/GNSS"
+  # Equivalent, if auto-detection ever picks the wrong Box root:
+  # drive_root: "/Users/<you>/Library/CloudStorage/Box-Box/Project_MetoliusGNSS/VOD/Data/GNSS"
+  # drive_subpath: ""
+
+# Folder structure under the path above.
+# Fields: {site} {device} {year} {doy} {month} {day} {date}
+layout: "{site}/{device}"   # matches the existing Box tree: Me6/J/
+
+# Reach opens each session ~20 s before UTC midnight, so the filename stamp
+# belongs to the previous day. Files are filed under the day they contain.
+midnight_grace_minutes: 2
+
+wifi:
+  home_ssid: "OSU-Secure"
+
+defaults:
+  port: 22
+  username: "reach"
+  password: "emlidreach"
+  # Preferred once keys are installed - then delete the password line:
+  # key_file: "~/.ssh/id_ed25519_reach"
+  remote_dirs:
+    - "/home/reach/logs"
+  patterns:
+    - "Reach*.zip"       # skips the in-progress session, which has no .zip
+  recursive: false
+  max_age_days: 3        # files are ~105 MB each - raise slowly
+  delete_after_download: false
+
+receivers:
+
+  # Young pine
+  - name: J
+    site: Me6           # confirmed: ReachJ_* files already live in Me6/J/
+    mode: network
+    host: "166.140.15.131"
+    port: 2202
+
+  # Mature pine
+  - name: H
+    site: Me4           # confirmed: ReachH_* files already live in Me4/H/
+    mode: network
+    host: "166.148.84.97"
+    port: 2202
+
+  - name: I
+    site: Me4           # confirmed: ReachI_* files already live in Me4/I/
+    mode: network
+    host: "166.148.84.97"
+    port: 2201
+
+  # Lab units on their own hotspot, if any:
+  # - name: LAB_M2_A
+  #   site: LAB
+  #   mode: hotspot
+  #   ssid: "reach:12:ab"
+  #   host: "192.168.42.1"
