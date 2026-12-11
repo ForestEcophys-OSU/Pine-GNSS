@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.metolius.gnssweekly</string>
+
+    <!-- install_weekly.sh fills in the repo path -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>/Users/CHANGEME/Pine-GNSS/scripts/run_weekly.sh</string>
+    </array>
+
+    <!-- Tries every night at 01:30; run_weekly.sh runs the full chain only
+         if the last successful run is 6+ days old, and only between 20:00
+         and 06:00 (a Mac that slept through 01:30 fires on wake, and a
+         daytime wake is skipped). -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key><integer>1</integer>
+        <key>Minute</key><integer>30</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/CHANGEME/Pine-GNSS/logs/launchd_weekly.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/CHANGEME/Pine-GNSS/logs/launchd_weekly.err.log</string>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/CHANGEME/Pine-GNSS</string>
+
+    <key>LowPriorityIO</key>
+    <true/>
+    <key>Nice</key>
+    <integer>5</integer>
+</dict>
+</plist>

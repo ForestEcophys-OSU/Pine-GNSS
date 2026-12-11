@@ -1,410 +1,303 @@
 # Pine-GNSS
-A repository for the analysis of the GNSS data from ME-6 &amp; ME-4 flux sites. Pulls raw GNSS logs off Emlid Reach M2 receivers over SFTP, files them by site, and copies them into Box. Written for the Metolius VOD deployment.
 
-## 1. Repo layout
- 
+**GNSS vegetation optical depth (GNSS-VOD) in ponderosa pine forests of the Metolius flux sites, Oregon.**
+
+GNSS receivers under the canopy record how much the trees affect the signals from constellations of
+global navigation satellites. Compared with a receiver above the canopy, on the flux tower, we can
+calculate the loss in signal and estimate the vegetation optical depth (VOD), which rises and falls
+with the water held in needles and branches. This repository holds the code that collects the
+receiver logs, turns them into VOD, analyses the record, and builds the weekly report and the public
+project website.
+
+**Principal investigator:** Dr. German Vargas G.
+[Forest Ecophysiology Lab](https://forestecophys.com/index.html), Oregon State University:
+[Department of Botany and Plant Pathology](https://bpp.oregonstate.edu/) and
+[Department of Forest Ecosystems and Society](https://www.forestry.oregonstate.edu/about/academic-departments/fes).
+
+**Website:** the `docs/` folder is published with GitHub Pages and shows the latest figures
+(no data files: the data are not public).
+
+> Results are preliminary and not yet quality-controlled for publication.
+
+---
+
+## Contents
+
+1. [Study design](#1-study-design)
+2. [Processing chain at a glance](#2-processing-chain-at-a-glance)
+3. [Repository layout](#3-repository-layout)
+4. [Python modules](#4-python-modules)
+5. [Shell scripts and scheduling](#5-shell-scripts-and-scheduling)
+6. [Website and lab viewer](#6-website-and-lab-viewer)
+7. [Metadata and configuration files](#7-metadata-and-configuration-files)
+8. [Methods notes](#8-methods-notes)
+9. [Software and references](#9-software-and-references)
+10. [Data and security policy](#10-data-and-security-policy)
+
+---
+
+## 1. Study design
+
+| Site | Forest | Receivers |
+|---|---|---|
+| **Me4** (Metolius, ponderosa pine) | three stands under the canopy | one reference receiver on the flux tower (open sky) and one receiver per stand |
+| **Me6** (Metolius, young ponderosa pine) | young-stand footprint | tower and forest receivers |
+
+At Me4 the stands are:
+
+- **Stand 1** (flox trees): one mount seen by successive receivers (Reach-07 → ReachS-Me4 → MD), joined
+  into one record;
+- **Stand 2**: mixed-age stand (receiver H);
+- **Stand 3**: old-growth stand (receiver I).
+
+Hardware: Emlid Reach receivers logging RINEX 3 observations, including the signal-to-noise ratio
+(SNR) of every satellite on L1 and L2, every 5 s. Network receivers are reached over a cellular modem;
+others are downloaded in the field over their own Wi-Fi hotspot.
+
+## 2. Processing chain at a glance
+
+```
+receivers ──gnss_pull──▶ raw daily zips (staging + Box)
+          ──gnss_process──▶ one NetCDF per receiver-day (SNR, azimuth, elevation per satellite)
+          ──gnss_vod──▶ forest/tower pairs ▶ VOD per satellite and epoch (monthly files)
+          ──gnss_vod_timeseries──▶ anomaly time series (15 min / hourly, sky mask, elevation cut)
+          ──gnss_weekly / diurnal / regression / figures──▶ analyses and figures
+          ──gnss_weekly_report──▶ weekly HTML report (internal)
+          ──gnss_site_data──▶ website figures (docs/)
+```
+
+`scripts/run_weekly.sh` runs the whole chain once a week; `scripts/run_gnss.sh` runs scheduled pulls.
+
+## 3. Repository layout
+
 ```
 Pine-GNSS/
-├── .venv/                        virtual environment
-├── receivers.yaml                YOUR config - never commit this
-├── receivers.example.yaml        template, safe to commit
-├── requirements.txt
-├── run_gnss.sh                   wrapper for scheduled runs
-├── pull.log                      written by run_gnss.sh
-└── Python/py_source/
-    └── gnss_pull.py
-
-```
- 
-All commands below are run from the repo root, with the venv active.
-
----
-
-## 2. Python environment
-
-This repository primarily contains Jupyter notebooks that use common scientific Python libraries. To create a reproducible Python environment you can either use a virtual environment (venv) or conda. Two example environment files are provided: `requirements.txt` (pip) and `environment.yml` (conda).
-
-Recommended quick start (venv + pip):
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-
-cp receivers.example.yaml receivers.yaml
-chmod 600 receivers.yaml
+├── Python/
+│   ├── py_source/          the processing and analysis modules (section 4)
+│   └── notebooks/          exploratory and reference notebooks
+├── scripts/                shell wrappers, schedulers and launchd templates (section 5)
+├── docs/                   public website, GitHub Pages (section 6)
+├── viewer/                 lab-only interactive viewer, never published (section 6)
+├── figures/                site photos, the setup diagram and legacy figures
+├── Me4_Metadata.csv        which receiver was where, when (section 7)
+├── receivers.example.yaml  template for the receiver configuration (section 7)
+└── requirements.txt        Python dependencies
 ```
 
-Quick smoke test after installing:
+Git-ignored and local only: `receivers.yaml` (real configuration), `private/` (operating notes with
+access details), `logs/`, `viewer/data/`, staging folders and manifests.
 
-```bash
-python -c "import numpy, pandas, xarray, matplotlib, statsmodels; print('basic imports OK')"
-```
+## 4. Python modules
 
-Notes:
-- Some imports in notebooks are commented out (e.g. `georinex`, `qgrid`) — install them only if you need those features.
+All modules live in `Python/py_source/`, are command-line programs (`--help` lists every option) and
+log to the console. Each one's docstring holds the full description; the summaries below list what
+each module does and its main functions.
 
----
+### 4.1 Data collection
 
-## 3. Confirm you can reach a receiver
- 
-Check the port is open, then log in by hand:
- 
-```bash
-# Young foot print: ReachJ
-nc -zv 166.140.15.131 2202
-sftp -P 2202 reach@166.140.15.131
+**`gnss_pull.py`** downloads raw logs from the receivers over SSH/SFTP, stages them on disk, files
+them by site and UTC day, and copies them to Box. Reruns are cheap: a manifest records every file
+seen, so only new or changed files move.
 
-# Mixed aged foot print: ReachH
-nc -zv 166.148.84.97 2202
-sftp -P 2202 reach@166.148.84.97
-
-# Old growth foot prin: ReachI
-nc -zv 166.148.84.97 2201 
-sftp -P 2201 reach@166.148.84.97
-
-# Receivers in the lab
-nc -zv 192.168.42.1 22
-sftp -P 22 reach@192.168.42.1
-
-```
- 
-Accept the host key with `yes`. Enter the reciever password, it will not echo as
-you type. After the `sftp>` prompt:
- 
-```
-ls logs
-bye
-```
- 
-If you see `ReachJ_*.zip` files, the script will work.
- 
-Now check the whole config at once — connectivity, login, and how many files
-match, downloading nothing:
- 
-```bash
-python Python/py_source/gnss_pull.py --config receivers.yaml --test
-```
-
-For receivers in the lab, always change the receiver name at the end!!!
-```bash
-python Python/py_source/gnss_pull.py --config receivers.yaml --test --receiver Reach-08
-```
----
- 
-## 4. First run
- 
-**Adopt what you already have.** If you have downloaded logs by hand into Box,
-tell the manifest so they are not fetched again. At ~106 MB per file over
-cellular this matters:
- 
-```bash
-python Python/py_source/gnss_pull.py --config receivers.yaml --adopt-existing
-```
- 
-Read-only. Nothing is moved or deleted.
- 
-**Check destinations.** Prints paths, transfers nothing:
- 
-```bash
-python Python/py_source/gnss_pull.py --config receivers.yaml --dry-run
-```
- 
-Paths shown are the staging directory, not Box. Box is written during the
-upload phase, which `--dry-run` skips.
- 
-**Run it.** With `max_age_days: 3` this is three files:
- 
-```bash
-python Python/py_source/gnss_pull.py --config receivers.yaml
-```
-
-For receivers in the lab. Replace the receiver name!!!
-```bash
-python Python/py_source/gnss_pull.py --config receivers.yaml --receiver Reach-08 --no-wifi
-```
-
-Confirm they appear in Box under the right site, then move on to backfill.
- 
----
-
-## 5. Backfill
- 
-Files are ~106 MB. Roughly 90 of them is about 10 GB, so go in stages rather
-than one long run. Raise `max_age_days`, run, repeat:
- 
-```
-max_age_days: 7    →  run  →  14  →  run  →  30  →  run  →  90
-```
- 
-Each pass only fetches what earlier passes missed. Progress appears every five
-seconds:
- 
-```
-  fetching ReachJ_20260829235940.zip (106.4 MB)
-    ReachJ_20260829235940.zip  34%  36.2/106.4 MB  0.87 MB/s  eta 0:01:20
-  done: 106.4 MB in 122s (0.87 MB/s)
-```
- 
-What that rate means:
- 
-| Throughput | Per file | ~90 files |
-|---|---|---|
-| 0.2 MB/s | 8.8 min | 13 hours |
-| 0.5 MB/s | 3.5 min | 5.3 hours |
-| 1 MB/s | 1.8 min | 2.6 hours |
-| 2 MB/s | 0.9 min | 1.3 hours |
- 
-`Ctrl+C` is safe at any point. Downloads land in a `.part` file and are renamed
-only after the size matches; the manifest is saved after each completed file.
-Rerunning resumes. The one cost is that an interrupted file restarts from zero.
- 
-The script finishing does not mean the data is in Box — it copies into the Box
-Drive folder and Box uploads in the background. Watch the sync icons in Finder.
- 
----
- 
-## 6. Scheduling
- 
-`cron` and `launchd` run with a bare environment. `source .venv/bin/activate`
-in a crontab does nothing. Call the venv interpreter by absolute path instead,
-which is what `run_gnss.sh` does:
- 
-```bash
-chmod +x run_gnss.sh
-./run_gnss.sh --receiver J
-```
- 
-Reach runs on UTC and closes each session just after 00:00 UTC. Scheduling at
-01:00 UTC picks up the file that just closed and does not drift with daylight
-saving:
- 
-```cron
-0  1 * * * /Users/you/Pine-GNSS/run_gnss.sh --receiver J
-30 1 * * * /Users/you/Pine-GNSS/run_gnss.sh --receiver K
-```
- 
-Stagger receivers so two cellular pulls do not overlap. Output goes to
-`pull.log`.
- 
-**macOS.** Scheduled jobs need Full Disk Access to read
-`~/Library/CloudStorage`, where Box Drive lives. Without it the job runs and
-then fails on upload with an error that does not look like a permissions
-problem. Grant it to `/usr/sbin/cron` under System Settings → Privacy &
-Security. A sleeping Mac mini also runs nothing — disable sleep, or use
-`launchd`, which catches up on missed runs.
- 
----
- 
-## 7. Adding a receiver
- 
-Receivers behind a router are reached on a forwarded port, not 22. Find it:
- 
-```bash
-python Python/py_source/gnss_pull.py --probe 166.140.15.131
-```
- 
-A **timeout** means no forwarding rule exists for that port; **refused** means
-something is there. If only the web port answers, someone with router access
-has to add a rule pointing an external port at the receiver's LAN address on
-port 22.
- 
-Then add an entry:
- 
-```yaml
-  - name: K              # device; also {device} in layout
-    site: Me4            # folder name; also {site} in layout
-    mode: network
-    host: "___.___.___.___"
-    port: 2201
-```
- 
-`name` must be unique — it is the manifest key. `site` is just a folder, so two
-receivers at one site can share it.
- 
-**The script does not know where receivers are.** `site` comes only from this
-file. Getting it wrong files data under the wrong tower, so keep a note of
-which physical unit sits where.
- 
----
- 
-## 8. Lab receivers on their own hotspot
- 
-```yaml
-  - name: LAB_A
-    site: LAB
-    mode: hotspot
-    ssid: "reach:12:ab"     # from the device or Emlid Flow
-    host: "192.168.42.1"    # same on every Reach in hotspot mode
-```
- 
-Joining a Reach hotspot takes the machine off the internet, so Box is
-unreachable exactly when you have the data. The script handles this by doing
-network receivers first, then each hotspot in turn, then rejoining `home_ssid`
-and uploading everything. `--upload-pending` reruns just the upload phase.
- 
-Because every hotspot Reach uses the same address, these are told apart by
-SSID. The manifest keys on `name`, so the shared IP does not collide.
- 
-Do not schedule these on a shared machine — WiFi switching takes the whole
-computer offline for the duration.
- 
----
- 
-## 9. Config reference
- 
-```yaml
-staging_dir: "~/gnss_staging"     # local scratch before Box
-manifest: "~/gnss_staging/manifest.json"
- 
-layout: "{site}/{device}"         # {site} {device} {year} {doy} {month} {day} {date}
-midnight_grace_minutes: 2         # see section 10
- 
-box:
-  mode: drive                     # or "api" for a headless server
-  drive_root: auto                # auto-detects the Box Drive folder
-  drive_subpath: "Project_MetoliusGNSS/VOD/Data/GNSS"
- 
-wifi:
-  home_ssid: "OSU-Secure"         # network to rejoin after each hotspot
- 
-defaults:                         # per-receiver keys override these
-  port: 22
-  username: "reach"
-  password: "emlidreach"
-  remote_dirs: ["/home/reach/logs"]
-  patterns: ["Reach*.zip"]
-  max_age_days: 3
-  recursive: false
-  delete_after_download: false
-```
- 
-`python Python/py_source/gnss_pull.py --find-box` prints the detected Box
-folder if `auto` picks the wrong one.
- 
-### Reach defaults
- 
-| | |
+| Function / class | Role |
 |---|---|
-| SSH user | `reach` (root access is closed) |
-| Password | `emlidreach` |
-| Logs | `/home/reach/logs` |
-| Filenames | `ReachX_YYYYMMDDHHMMSS.zip` |
-| Hotspot IP | `192.168.42.1` |
- 
----
- 
-## 10. How it decides what to fetch
- 
-A file is downloaded when it matches `patterns`, is newer than `max_age_days`,
-is not already in the manifest at the same size, and was not modified in the
-last two minutes.
- 
-That last check matters. The session currently being written has no `.zip`
-extension yet, so `Reach*.zip` skips it — along with `logs_db.sqlite` and
-`meta`. Grabbing the open session would produce a truncated file the manifest
-then treats as complete.
- 
-### The UTC midnight problem
- 
-Reach filenames carry the time the session *started*, and Reach opens each
-session about twenty seconds before UTC midnight. So
-`ReachJ_20260830235940.zip` is named for August 30 but holds August 31 data.
- 
-The script parses the timestamp and adds `midnight_grace_minutes` before taking
-the date. A 23:59:40 file rolls into the next day; everything else stays put.
-This also handles restarts after an interruption — a file starting at noon
-stays on its own day, where a "look for yesterday's date" rule would miss it.
- 
-| Filename | Filed under |
+| `load_config`, `Receiver`, `expand` | read `receivers.yaml` into receiver records with defaults applied |
+| `find_box_root`, `BoxTarget` | locate the Box Drive folder (or use the Box API) and upload staged files |
+| `Manifest` | JSON record of every file and its download and upload state |
+| `WiFi`, `wait_for_host` | join a receiver's hotspot and wait until it answers |
+| `open_sftp`, `walk_remote` | connect and list the receiver's log tree |
+| `data_date`, `local_target` | assign each file to the UTC day its data actually cover (see 8.1) |
+| `download_receiver`, `Session`, `Progress` | transfer with resumable `.part` files and progress reports |
+| `test_receiver`, `probe_ports`, `explain_receiver` | diagnostics: reachability, login, what would be fetched and why |
+| `adopt_existing`, `print_status`, `upload_pending` | adopt files already in Box, report state, retry uploads |
+
+**`gnss_process.py`** turns raw Reach zips into analysis-ready NetCDF files, in parallel.
+
+| Function / class | Role |
 |---|---|
-| `ReachJ_20260830235940.zip` | 2026-08-31 |
-| `ReachJ_20260529164620.zip` | 2026-05-29 (restart) |
-| `ReachJ_20260131235500.zip` | 2026-01-31 (not a rollover) |
-| `ReachJ_20251231235940.zip` | 2026-01-01 (year boundary) |
- 
-Keep the window small. The real offset is seconds; at five minutes genuine
-23:5x files get dragged into the next day. Files with no parseable timestamp
-fall back to mtime.
- 
-The current layout, `{site}/{device}`, has no date folders, so this affects
-naming and ordering rather than placement. It matters if you switch to a
-date-based layout later.
- 
----
- 
-## 11. SSH keys
- 
-Worth doing once the pull works, especially for receivers on public ports.
-There is no `nano` on Reach:
- 
-```bash
-ssh-copy-id -p 2202 reach@166.140.15.131
-```
- 
-If that is unavailable, do it by hand:
- 
-```bash
-ssh -p 2202 reach@166.140.15.131
-mkdir -p .ssh && chmod 700 .ssh
-vi .ssh/authorized_keys        # paste your public key, then :wq
-chmod 600 .ssh/authorized_keys
-```
+| `Deployment`, `load_metadata` | read and validate the metadata CSV (one row per receiver, site and date range) |
+| `check_sky_overlap`, `sky_for`, `pairing_periods` | pair every forest receiver with its site's tower receiver, day by day |
+| `resolve_paths`, `Paths` | work out input, output and orbit folders |
+| `find_zips`, `obs_stem`, `build_jobs`, `Job` | decide which receiver-days need processing |
+| `prefetch_orbits`, `_fetch_orbit_day`, `_cddis_get` | download precise orbit (SP3) and clock (CLK) files |
+| `split_obs`, `process_one` | stream the RINEX file in hour chunks and run the gnssvod preprocessing (satellite positions, azimuth, elevation, SNR) |
+| `default_workers`, `total_memory_gb` | choose the number of parallel workers from installed memory |
+| `cmd_pairs`, `cmd_preprocess` | the `pairs` (print the pairing table) and `preprocess` commands |
 
-```bash
-# Young foot print: ReachJ
-nc -zv 166.140.15.131 2202
-sftp -P 2202 reach@166.140.15.131
+### 4.2 VOD
 
-# Mixed aged foot print: ReachH
-nc -zv 166.148.84.97 2202
-sftp -P 2202 reach@166.148.84.97
+**`gnss_vod.py`** gathers each forest receiver with its tower receiver and computes GNSS-VOD per
+satellite and epoch.
 
-# Old growth foot prin: ReachI
-nc -zv 166.148.84.97 2201 
-sftp -P 2201 reach@166.148.84.97
+| Function | Role |
+|---|---|
+| `nc_day`, `gathered_name`, `gather_period` | collect forest + tower NetCDF files per day (`gnssvod.gather_stations`) |
+| `vod_for_forest` | `gnssvod.calc_vod` on every gathered day, with the tower the metadata assigns to that day |
+| `grid_stats` | place observations on the 2° hemispheric grid; per-cell mean, SD and count |
+| `hemiplot`, `write_outputs` | quick-look sky maps and the monthly VOD files |
 
-```
-Then set `key_file` in the config and delete the `password` line.
+**`gnss_vod_timeseries.py`** builds the VOD time series following the gnssvod example (Humphrey,
+"Calculating and plotting VOD"): per-cell baseline removed, record mean added back, averaged in time.
+Options add an elevation cut and the sky mask, and join successive receivers that view the same trees.
 
+| Function | Role |
+|---|---|
+| `load_vod` | VOD of one receiver, or of several joined into one record |
+| `vod_timeseries` | the example's anomaly and averaging steps |
+| `plot` | raw against processed VOD |
 
-```bash
-# Young foot print: ReachJ
-cat ~/.ssh/id_ed25519.pub | ssh -p 2202 reach@166.140.15.131 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
+### 4.3 Analyses
 
-# Mixed aged foot print: ReachH
-cat ~/.ssh/id_ed25519.pub | ssh -p 2202 reach@166.148.84.97 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
+**`gnss_weekly.py`** is the main analysis module: anomalies, sky mask, weekly summaries, diurnal
+cycles and the season record.
 
-# Old growth foot prin: ReachI
-cat ~/.ssh/id_ed25519.pub | ssh -p 2201 reach@166.148.84.97 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
+| Function | Role |
+|---|---|
+| `parse_spec`, `member_files`, `load_receiver` | load a receiver or a joined tree group (`flox=Reach-07,ReachS-Me4,MD`) |
+| `add_anomaly` | per-cell baseline removed over all elevations, then elevation cut, then one constant added back (Humphrey & Frankenberg 2023, Eqs. 12-13) |
+| `sky_mask`, `plot_sky_mask` | flag sky cells that look through canopy gaps from the forest − tower SNR difference (see 8.2) |
+| `week_series`, `daily_windows`, `in_window` | time-binned series; predawn and midday means |
+| `diurnal`, `diurnal_stats`, `gam_smooth` | diurnal cycles with a GAM smooth |
+| `predawn_midday`, `stars` | predawn vs midday comparison (Welch t-test) |
+| `analyse_week`, `summary_figure`, `periods` | one figure per week or month |
+| `daily_ci`, `cmd_season` | whole-season daily means with t-based 95 % CI |
+| `cmd_diurnal` | diurnal cycles per period |
 
-# Lab receiver Reach-08
-cat ~/.ssh/id_ed25519.pub | ssh -p 22 reach@192.168.42.1 "mkdir -p .ssh && chmod 700 .ssh && cat >> .ssh/authorized_keys && chmod 600 .ssh/authorized_keys"
-```
- 
----
+**`gnss_vod_diurnal.py`** runs the diurnal analyses on the anomaly time series (`load_ts`, `main`).
 
-## 12. Troubleshooting
- 
-**Connection times out.** Nothing is listening. Wrong address, wrong port, or
-no forwarding rule. Check with `nc -zv host port` before anything else.
- 
-**Permission denied after the password.** Wrong password, or that unit was
-changed from the default.
- 
-**SSH handshake fails before the password prompt.** Old firmware offering
-algorithms modern clients no longer prefer. Set `legacy_algorithms: true` for
-that receiver.
- 
-**Files download but never appear in Box.** Box Drive is still syncing, or a
-scheduled job lacks Full Disk Access. See section 6.
- 
-**Everything re-downloads.** The manifest was deleted or moved. Run
-`--adopt-existing` to rebuild it from what is in Box.
- 
-**Wrong site folder.** `site` in `receivers.yaml`. Nothing else sets it.
- 
-**A receiver goes quiet after weeks of working.** Cellular addresses rotate.
-Dynamic DNS on the router, and a hostname instead of an IP in `host:`, avoids
-this.
+**`gnss_vod_regression.py`** regresses daily mean VOD between stands (`fit`: least-squares slope with
+its standard error, intercept, R², p, reduced-major-axis slope and Spearman's rho).
+
+**`gnss_phenocam.py`** (internal, preliminary) compares daily VOD with PhenoCam canopy greenness
+(`fetch` downloads the PhenoCam products; `corr` and `neff` give correlations with an effective sample
+size for autocorrelated series).
+
+**`gnss_figures.py`** makes publication figures: hemispheric sky maps of mean VOD per cell for any
+period, and time-lapse animations.
+
+| Function | Role |
+|---|---|
+| `load_vod` | VOD for a date range, read only from the monthly files that overlap it |
+| `cell_means`, `cell_stats` | mean (and count) per sky cell above a minimum number of observations |
+| `smooth_cells` | optional Gaussian smoothing on the sphere (`--smooth`, degrees; see 8.4) |
+| `draw`, `figure` | polar panels with a shared colour bar |
+| `cmd_hemi`, `cmd_timelapse` | the `hemi` (PNG + PDF) and `timelapse` (TIFF + GIF) commands |
+
+### 4.4 Reports and outputs
+
+**`gnss_weekly_report.py`** runs the weekly analysis chain for a site and writes the internal HTML
+report.
+
+| Function | Role |
+|---|---|
+| `load_stands` | stands, display names and member receivers from the metadata |
+| `analyses` | runs time series, diurnal, season, PhenoCam, regressions and hemi-plots |
+| `run_summary` | what the shell part of the weekly run pulled, processed or failed |
+| `build_report`, `img`, `table` | assemble the report |
+
+**`gnss_site_data.py`** refreshes the public website's figures.
+
+| Function | Role |
+|---|---|
+| `to_season_level` | put the 15-min series on the same level as the season record (see 8.3) |
+| `twelve_hour` | 12-hour means (local midnight-noon, noon-midnight) with 95 % CI |
+| `spike_days`, `swaps` | common-mode spike days and receiver swaps to mark on the plot |
+| `plot_12h` | the season figure |
+| `hemi` | smoothed sky maps of the last 30 days, one panel per stand |
+| `update_page` | dates and image versions in `docs/index.html` |
+
+**`gnss_viewer_data.py`** writes the data for the lab-only interactive viewer (`viewer/data/`,
+git-ignored).
+
+### 4.5 Notebooks
+
+`Python/notebooks/` holds the exploratory notebooks the modules were built from: single- and
+multi-station RINEX processing, SNR hemispheric plots, and `VODAnalysis_GVG.ipynb`, the reference VOD
+analysis that `gnss_weekly.py` reproduces.
+
+## 5. Shell scripts and scheduling
+
+| Script | Role |
+|---|---|
+| `scripts/run_weekly.sh` | weekly run: pull, preprocess, VOD, analyses, report, copy to Box, website figures. Runs only at night and only when the last good run is 6+ days old; `--force`, `--no-pull` and `--check` override |
+| `scripts/run_gnss.sh` | wrapper for scheduled pulls, with a single-instance lock and its own log |
+| `scripts/install_weekly.sh`, `scripts/install_schedule.sh` | install the weekly and pull schedules (macOS launchd) |
+| `scripts/launchd/*.plist` | launchd templates used by the installers |
+
+Each weekly step logs `STEP <name> exit <code>`, so a failed step is easy to find in the log.
+
+## 6. Website and lab viewer
+
+- **`docs/`** is the public site (GitHub Pages, `main` branch, `/docs`): the setup diagram, a 12-hour
+  VOD figure with 95 % CI per stand, and smoothed sky maps of the last 30 days. It contains images
+  only. `gnss_site_data.py` regenerates them each week.
+- **`viewer/`** is an interactive version for the lab (zoom from one day to the whole record,
+  15-minute data). It reads `viewer/data/vod.json`, which is git-ignored, and runs only on a lab
+  computer (`python -m http.server 8001 -d viewer`).
+
+## 7. Metadata and configuration files
+
+**`Me4_Metadata.csv`**: one row per receiver deployment.
+
+| Column | Meaning |
+|---|---|
+| `site` | site code (Me4) |
+| `receiver` | receiver name, as in the file names |
+| `sky` / `forest` | TRUE for the tower (reference) or a below-canopy receiver |
+| `start_date`, `end_date` | deployment period (empty end = still running) |
+| `notes` | tree group the receiver views (e.g. Flox trees) |
+| `stand` | display name used in figures and on the website (Stand 1, 2, 3) |
+
+Rows of the same tree group with successive dates are joined into one record (one sky mask, one
+baseline).
+
+**`receivers.example.yaml`**: template for `receivers.yaml` (receiver names, sites, connection mode,
+staging and Box folders), with placeholder values. The real `receivers.yaml` holds access details and
+is never committed.
+
+## 8. Methods notes
+
+### 8.1 UTC day assignment
+Reach receivers start a new log a few seconds before UTC midnight, so a file named for one day holds
+the next day's data. `gnss_pull.data_date` assigns every file to the day its data cover; the
+processing and VOD modules use the same rule.
+
+### 8.2 Sky mask
+Some sky cells look through gaps in the canopy, where the forest receiver sees almost open sky. For
+each 2° cell the mean SNR difference (forest − tower, dB) is computed; the gap peak of its
+distribution sets a threshold (peak − 2 SD), and cells above it are dropped. A tree group gets one
+mask over its whole joined record.
+
+### 8.3 Anomalies and levels
+VOD per satellite and epoch varies mostly with the path through the canopy. Each cell's long-term mean
+(the fixed canopy structure) is removed, and one constant is added back so values stay on the VOD
+scale. The 15-min time series and the season record add back slightly different constants; the
+website figures shift the 15-min series onto the season level (`to_season_level`), so all outputs
+agree.
+
+### 8.4 Hemispheric smoothing
+`gnss_figures.py hemi --smooth S` replaces each cell by the Gaussian-weighted mean (sigma S degrees,
+great-circle distance, weights × observation count) of the cells around it. Cells are drawn only
+where at least half of the kernel weight falls on observed cells, so nothing is extrapolated into
+unobserved sky. The website uses S = 0.75°.
+
+### 8.5 Common-mode spikes
+Days when every stand jumps together (rain, snow, dew on the canopy) are flagged: the mean across
+stands of daily VOD minus its 15-day running median exceeds three robust standard deviations.
+
+## 9. Software and references
+
+- Python 3.9+, dependencies in `requirements.txt` (numpy, pandas, xarray, matplotlib, statsmodels,
+  pygam, paramiko, pyyaml, and gnssvod from GitHub).
+- **gnssvod**: Humphrey, V. and Frankenberg, C. (2023). Continuous ground monitoring of vegetation
+  optical depth and water content with GPS signals. *Biogeosciences* 20, 1789-1811.
+  Code and documentation: https://gnssvod.readthedocs.io/
+- Precise orbits and clocks: GFZ products via NASA CDDIS (Earthdata login).
+
+## 10. Data and security policy
+
+- The VOD data are not public. Only figures are published, through `docs/`.
+- Receiver addresses, logins, network names and personal paths stay out of the repository:
+  `receivers.yaml`, `private/` and `logs/` are git-ignored. Operating instructions with access
+  details are kept by the PI.
+- Do not copy data files (CSV, JSON, parquet, NetCDF) into `docs/`.

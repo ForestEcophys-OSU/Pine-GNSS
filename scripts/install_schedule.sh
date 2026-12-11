@@ -1,12 +1,12 @@
 #!/bin/bash
 # Installs the daily LaunchAgent. Run once, from the repo root.
 #
-#   ./install_schedule.sh          install / reinstall
-#   ./install_schedule.sh remove   uninstall
+#   ./scripts/install_schedule.sh          install / reinstall
+#   ./scripts/install_schedule.sh remove   uninstall
 
 set -euo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LABEL="com.metolius.gnsspull"
 DEST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
@@ -21,7 +21,7 @@ mkdir -p "$HOME/Library/LaunchAgents"
 
 # Substitute the real repo path into the template.
 sed "s|/Users/CHANGEME/Pine-GNSS|$REPO|g" \
-    "$REPO/com.metolius.gnsspull.plist" > "$DEST"
+    "$REPO/scripts/launchd/com.metolius.gnsspull.plist" > "$DEST"
 
 plutil -lint "$DEST" >/dev/null
 
@@ -34,4 +34,4 @@ echo "Runs daily at 08:00 while you are logged in."
 echo
 echo "  launchctl list | grep $LABEL      # is it loaded"
 echo "  launchctl kickstart -k gui/$UID/$LABEL   # run it now, to test"
-echo "  ./install_schedule.sh remove      # uninstall"
+echo "  ./scripts/install_schedule.sh remove      # uninstall"

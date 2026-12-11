@@ -19,7 +19,7 @@ __pycache__/
 id_*
 !id_*.pub
 
-# *.yaml above also blocks the template, which SHOULD be committed:
+# *.yaml above also blocks the template. which SHOULD be committed
 !receivers.example.yaml
 
 # Runtime state and data
@@ -29,9 +29,22 @@ gnss_staging/
 *.zip
 *.part
 
-# Per-receiver and rotated logs (pull_J.log, pull_HI.log, pull.log.1)
+# Per-receiver and rotated logs
 *.log
 *.log.1
 
 # Single-instance lock left by run_gnss.sh
 .gnss.lock/
+# Weekly run logs and state
+logs/
+.weekly.lock/
+
+# never commit keys or local SSH material
+.ssh/
+
+# lab-only interactive viewer data (not public)
+viewer/data/
+
+# Local-only operating notes: receiver addresses, logins, network names, personal paths.
+# Never commit (see private/RUNBOOK.md for how to run everything).
+private/

@@ -11,7 +11,7 @@ box:
   drive_root: auto
   drive_subpath: "Project_MetoliusGNSS/VOD/Data/GNSS"
   # Equivalent, if auto-detection ever picks the wrong Box root:
-  # drive_root: "/Users/germanvargas/Library/CloudStorage/Box-Box/Project_MetoliusGNSS/VOD/Data/GNSS"
+  # drive_root: "/Users/<you>/Library/CloudStorage/Box-Box/Project_MetoliusGNSS/VOD/Data/GNSS"
   # drive_subpath: ""
 
 # Folder structure under the path above.
@@ -23,16 +23,12 @@ layout: "{site}/{device}"   # matches the existing Box tree: Me6/J/
 midnight_grace_minutes: 2
 
 wifi:
-  # Only used when the script manages WiFi itself (unattended hotspot runs).
-  # For a lab pull where you joined the hotspot by hand, pass --no-wifi and
-  # none of this matters.
-  home_ssid: "OSU-Secure"     # rejoined after the last hotspot receiver
-  # interface: "en1"          # auto-detected; en0 is Ethernet on a Mac mini
+  home_ssid: "YOUR-OFFICE-WIFI"
 
 defaults:
   port: 22
-  username: "<your-username>"
-  password: "<your-password>"
+  username: "reach"
+  password: "CHANGEME"
   # Preferred once keys are installed - then delete the password line:
   # key_file: "~/.ssh/id_ed25519_reach"
   remote_dirs:
@@ -45,23 +41,29 @@ defaults:
 
 receivers:
 
+  # Young pine
   - name: J
     site: Me6           # confirmed: ReachJ_* files already live in Me6/J/
     mode: network
-    host: "166.140.15.131"
+    host: "203.0.113.10"     # receiver public IP (placeholder)
     port: 2202
 
-  # Second site. Fill in once you have its address and forwarded port:
-  #   python gnss_pull.py --probe <public-ip>
-  # - name: K
-  #   site: Me4
-  #   mode: network
-  #   host: "___.___.___.___"
-  #   port: 2202
+  # Mature pine
+  - name: H
+    site: Me4           # confirmed: ReachH_* files already live in Me4/H/
+    mode: network
+    host: "203.0.113.10"     # receiver public IP (placeholder)
+    port: 2202
+
+  - name: I
+    site: Me4           # confirmed: ReachI_* files already live in Me4/I/
+    mode: network
+    host: "203.0.113.10"     # receiver public IP (placeholder)
+    port: 2201
 
   # Lab units on their own hotspot, if any:
-  # - name: Reach-08
+  # - name: LAB_M2_A
   #   site: LAB
   #   mode: hotspot
-  #   ssid: "Reach-08:E8:6B"   # exactly as the device broadcasts it
-  #   host: "192.168.42.1"     # same on every Reach in hotspot mode
+  #   ssid: "reach:12:ab"
+  #   host: "192.168.42.1"
