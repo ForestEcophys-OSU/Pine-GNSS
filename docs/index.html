@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metolius GNSS-VOD · Me4 ponderosa pine</title>
+<meta name="description" content="Vegetation optical depth (VOD) from GNSS receivers under the ponderosa pine canopy at the Metolius Me4 site, Oregon.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="hero">
+  <img class="fisheye" src="assets/fisheye.jpg" alt="Fisheye photo looking up through the ponderosa pine canopy at the Me4 flux tower">
+  <div>
+    <p class="eyebrow"><a href="https://forestecophys.com/index.html">Forest Ecophysiology Lab</a> · Oregon State University</p>
+    <h1>Watching a pine forest's water through satellite signals</h1>
+    <p class="lede">GNSS receivers under the canopy at the Metolius <strong>Me4</strong> site record how much the trees
+      affect the signals from constellations of global navigation satellites. Compared with a receiver above the
+      canopy, we can calculate the loss in signals and estimate the <strong>vegetation optical depth (VOD)</strong>,
+      which rises and falls with the water held in needles and branches.</p>
+    <p class="updated"><!--meta-->Data 2026-05-20 to 2026-12-08 · sky views 2026-11-09 to 2026-12-08 · updated 2026-12-10<!--/meta--> · times in Pacific time</p>
+  </div>
+  <figure class="diagram">
+    <img src="assets/diagram.png" width="640" height="646" alt="Diagram: a satellite signal reaches the receiver on the flux tower directly, and the receiver on the ground only after passing through the pine canopy">
+    <figcaption>The tower receiver sees the open sky; the ground receiver sees the same satellites through the canopy.</figcaption>
+  </figure>
+</header>
+
+<main>
+  <section class="panel" aria-labelledby="ts-title">
+    <div class="panel-head">
+      <h2 id="ts-title">VOD through the season</h2>
+      <p class="hint">12-hour means for each stand (midnight to noon and noon to midnight) with 95 % confidence bands.
+        Breaks in a line are periods without data.</p>
+    </div>
+    <figure class="plot">
+      <img src="figures/vod_12h.png?v=2026-12-10" alt="Line chart of VOD for Stands 1, 2 and 3 from late May 2026 to the latest week, in 12-hour steps with confidence bands. Stand 1 sits higher than Stands 2 and 3 throughout; all three rise together in short spikes on wet days and become more variable from November.">
+    </figure>
+  </section>
+
+  <section class="panel" aria-labelledby="hemi-title">
+    <div class="panel-head">
+      <h2 id="hemi-title">What each receiver sees of the sky</h2>
+      <p class="hint">Mean VOD in each patch of sky over the last 30 days, looking up from each stand's receiver: the
+        centre is straight overhead, the edge the horizon. Denser canopy (crowns, branches, stems) shows as higher VOD.
+        The maps are lightly smoothed (0.75°); the empty patch to the north is sky the satellites never cross.</p>
+    </div>
+    <figure class="plot">
+      <img src="figures/hemi_latest.png?v=2026-12-10" alt="Three sky maps, one per stand, colouring each patch of sky by its mean VOD over the last 30 days.">
+    </figure>
+  </section>
+
+  <section class="panel two-col">
+    <div>
+      <h2>What you are looking at</h2>
+      <ul class="plain">
+        <li><strong>Three stands</strong> are monitored. <strong>Stand 1</strong> (flox trees) has been seen by three
+          successive receivers on the same mount (Reach-07 → ReachS-Me4 → MD), joined into one record; dotted lines
+          mark the swaps. <strong>Stand 2</strong> is a mixed stand (receiver H) and <strong>Stand 3</strong> an
+          old-growth stand (receiver I).</li>
+        <li><strong>VOD1</strong> uses the L1 signal: the mean of all satellites above 20° elevation, after removing
+          each sky cell's long-term mean (the fixed canopy structure) and dropping sky cells that look through canopy
+          gaps.</li>
+        <li><strong>Spikes shared by every stand</strong> (shaded days) are most likely rain, snow or dew on the
+          canopy rather than changes in tree water.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Method in brief</h2>
+      <p>Emlid Reach receivers log signal strength (SNR) every 5 s. For each satellite, VOD = −ln(transmissivity) ×
+        sin(elevation), with transmissivity from the forest − tower SNR difference
+        (<a href="https://gnssvod.readthedocs.io/">gnssvod</a>, Humphrey &amp; Frankenberg 2023). The figures are
+        regenerated each week.</p>
+      <p class="note">Preliminary results, not yet quality-controlled for publication. The data are not public.
+        March–May 2026 is missing while hotspot receivers are downloaded.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Principal investigator: Dr. German Vargas G. · <a href="https://forestecophys.com/index.html">Forest Ecophysiology Lab</a></p>
+  <p><a href="https://bpp.oregonstate.edu/">Department of Botany and Plant Pathology</a> ·
+    <a href="https://www.forestry.oregonstate.edu/about/academic-departments/fes">Department of Forest Ecosystems and Society</a> · Oregon State University</p>
+  <p>Pine-GNSS · Site: Metolius, Oregon (Me4, ponderosa pine)</p>
+</footer>
+</body>
+</html>

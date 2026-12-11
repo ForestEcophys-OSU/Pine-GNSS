@@ -35,3 +35,16 @@ gnss_staging/
 
 # Single-instance lock left by run_gnss.sh
 .gnss.lock/
+# Weekly run logs and state
+logs/
+.weekly.lock/
+
+# never commit keys or local SSH material
+.ssh/
+
+# lab-only interactive viewer data (not public)
+viewer/data/
+
+# Local-only operating notes: receiver addresses, logins, network names, personal paths.
+# Never commit (see private/RUNBOOK.md for how to run everything).
+private/

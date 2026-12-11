@@ -9,7 +9,7 @@
     <!-- EDIT: absolute path to run_gnss.sh -->
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/CHANGEME/Pine-GNSS/run_gnss.sh</string>
+        <string>/Users/CHANGEME/Pine-GNSS/scripts/run_gnss.sh</string>
     </array>
 
     <!-- 8:00 local, every day. Change Hour/Minute to taste. -->
@@ -24,9 +24,9 @@
     <false/>
 
     <key>StandardOutPath</key>
-    <string>/Users/CHANGEME/Pine-GNSS/launchd.out.log</string>
+    <string>/Users/CHANGEME/Pine-GNSS/logs/launchd.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/CHANGEME/Pine-GNSS/launchd.err.log</string>
+    <string>/Users/CHANGEME/Pine-GNSS/logs/launchd.err.log</string>
 
     <key>WorkingDirectory</key>
     <string>/Users/CHANGEME/Pine-GNSS</string>

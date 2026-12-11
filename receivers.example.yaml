@@ -23,12 +23,12 @@ layout: "{site}/{device}"   # matches the existing Box tree: Me6/J/
 midnight_grace_minutes: 2
 
 wifi:
-  home_ssid: "OSU-Secure"
+  home_ssid: "YOUR-OFFICE-WIFI"
 
 defaults:
   port: 22
   username: "reach"
-  password: "emlidreach"
+  password: "CHANGEME"
   # Preferred once keys are installed - then delete the password line:
   # key_file: "~/.ssh/id_ed25519_reach"
   remote_dirs:
@@ -45,20 +45,20 @@ receivers:
   - name: J
     site: Me6           # confirmed: ReachJ_* files already live in Me6/J/
     mode: network
-    host: "166.140.15.131"
+    host: "203.0.113.10"     # receiver public IP (placeholder)
     port: 2202
 
   # Mature pine
   - name: H
     site: Me4           # confirmed: ReachH_* files already live in Me4/H/
     mode: network
-    host: "166.148.84.97"
+    host: "203.0.113.10"     # receiver public IP (placeholder)
     port: 2202
 
   - name: I
     site: Me4           # confirmed: ReachI_* files already live in Me4/I/
     mode: network
-    host: "166.148.84.97"
+    host: "203.0.113.10"     # receiver public IP (placeholder)
     port: 2201
 
   # Lab units on their own hotspot, if any:

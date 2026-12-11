@@ -1,8 +1,8 @@
 #!/bin/bash
 # Wrapper for manual and scheduled runs. Lives at the repo root.
 #
-#   ./run_gnss.sh --receiver J      # log to file and console
-#   ./run_gnss.sh                   # all receivers
+#   ./scripts/run_gnss.sh --receiver J      # log to file and console
+#   ./scripts/run_gnss.sh                   # all receivers
 #
 # Uses the venv interpreter by absolute path, so launchd and cron work without
 # activation or a shell profile. Prevents sleep while running, and refuses to
@@ -10,11 +10,12 @@
 
 set -uo pipefail
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENV_PY="$REPO/.venv/bin/python"
 SCRIPT="$REPO/Python/py_source/gnss_pull.py"
 CONFIG="$REPO/receivers.yaml"
-LOGFILE="$REPO/pull.log"
+LOGFILE="$REPO/logs/pull.log"
+mkdir -p "$REPO/logs"
 LOCKDIR="$REPO/.gnss.lock"
 
 for f in "$VENV_PY" "$SCRIPT" "$CONFIG"; do

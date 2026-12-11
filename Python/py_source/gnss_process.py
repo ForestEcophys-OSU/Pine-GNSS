@@ -67,6 +67,7 @@ import logging
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -111,6 +112,13 @@ INTERVAL = "15s"
 # pandas and gnssvod themselves.
 GB_PER_DAY_OF_DATA = 7.6
 WORKER_OVERHEAD_GB = 0.8
+
+# Seconds an orbit/clock download may stall before it is abandoned (that day
+# is retried on the next run). A normal file arrives in a few seconds.
+ORBIT_TIMEOUT_S = 60
+# Passes over days whose orbits failed, and the pause between passes.
+ORBIT_ATTEMPTS = 3
+ORBIT_RETRY_PAUSE_S = 30
 
 
 # --------------------------------------------------------------------------
@@ -382,6 +390,97 @@ def build_jobs(deps: list[Deployment], paths: Paths, receivers: Optional[set[str
 # at once could read a half-written orbit.
 # --------------------------------------------------------------------------
 
+# NASA CDDIS mirrors ESA's products/<GPS week>/ folders over HTTPS and needs
+# an Earthdata login, read by curl from ~/.netrc:
+#     machine urs.earthdata.nasa.gov login <user> password <password>
+# When that entry exists CDDIS is tried first and ESA's FTP server (which
+# refuses bursts of requests) only as a fallback.
+CDDIS_ROOT = "https://cddis.nasa.gov/archive/gnss/products"
+EARTHDATA_HOST = "urs.earthdata.nasa.gov"
+
+
+def have_earthdata_login() -> bool:
+    netrc = Path.home() / ".netrc"
+    try:
+        return EARTHDATA_HOST in netrc.read_text()
+    except OSError:
+        return False
+
+
+def _cddis_get(final: str, aux: Path) -> bool:
+    """Download <final>.gz from CDDIS into the cache (gnssvod then unzips it).
+    Returns True if a valid gzip file is in place. Never raises."""
+    if Path(final).exists() or Path(final + ".gz").exists():
+        return True
+    name = Path(final).name
+    try:
+        day = datetime.strptime(name.split("_")[1][:7], "%Y%j").date()
+    except (IndexError, ValueError):
+        return False                       # old-style names: ESA only
+    week = (day - date(1980, 1, 6)).days // 7
+    part = Path(final + ".gz.part")
+    cookies = aux / ".cddis_cookies"
+    cmd = ["curl", "--silent", "--show-error", "--fail", "--location", "--netrc",
+           "--cookie", str(cookies), "--cookie-jar", str(cookies),
+           "--max-time", str(ORBIT_TIMEOUT_S * 3), "--output", str(part),
+           f"{CDDIS_ROOT}/{week}/{name}.gz"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        # A failed login returns an HTML page, not gzip: check the magic bytes.
+        if r.returncode == 0 and part.exists() and part.read_bytes()[:2] == b"\x1f\x8b":
+            part.rename(final + ".gz")
+            return True
+        log.debug("CDDIS %s: %s", name, r.stderr.strip() or "not a gzip file")
+    except OSError as exc:
+        log.debug("CDDIS %s: %s", name, exc)
+    part.unlink(missing_ok=True)
+    return False
+
+
+def _fetch_orbit_day(d: date, aux: Path, i: int, n: int, get_sp3, get_clock,
+                     sp3FileName, clockFileName, warn: bool,
+                     cddis: bool = False) -> bool:
+    """Download the orbit + clock file for one day into the cache.
+    Returns True if both are present afterwards. Never raises (except on
+    Ctrl+C); logs a warning on failure only when `warn` (the last attempt)."""
+    try:
+        # Same file names gnssvod looks for when it computes Azimuth /
+        # Elevation (product "gfz", clock for a 15 s interval). For today
+        # (or later) gnssvod raises "not released yet", which is handled
+        # below like any other unavailable day.
+        sp3 = sp3FileName(d, "gfz", str(aux))
+        clk = clockFileName(d, 15, "gfz", str(aux))
+    except BaseException as exc:              # gnssvod raises Warning
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        if warn:
+            log.warning("  orbits for %s not available (%s)", d, exc)
+        return False
+    try:
+        if not (Path(sp3).exists() and Path(clk).exists()):
+            log.info("  orbits %d/%d: %s", i, n, d)
+            if cddis:          # fetch the .gz from CDDIS; gnssvod unzips it
+                _cddis_get(sp3, aux)
+                _cddis_get(clk, aux)
+        get_sp3(sp3)       # no-op if already present (ESA only if still missing)
+        get_clock(clk)
+        if not (Path(sp3).exists() and Path(clk).exists()):
+            raise FileNotFoundError("download did not produce the file")
+        return True
+    except BaseException as exc:              # gnssvod raises Warning / SystemExit
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        if warn:
+            log.warning("  orbits for %s not available (%s)", d, exc)
+        # A transfer cut off by the timeout can leave a partial .gz.
+        # gnssvod would later try to unzip it as if complete, so remove it;
+        # the next attempt downloads it again.
+        for f in (sp3, clk):
+            if not Path(f).exists():
+                Path(f + ".gz").unlink(missing_ok=True)
+        return False
+
+
 def prefetch_orbits(days: Iterable[date], aux: Path) -> set[date]:
     """Make sure GFZ orbit (.SP3) and clock (.CLK) files are in the cache for
     every day the jobs need. Returns the days that could not be fetched.
@@ -394,27 +493,42 @@ def prefetch_orbits(days: Iterable[date], aux: Path) -> set[date]:
     from gnssvod.funcs.filename import clockFileName, sp3FileName
 
     aux.mkdir(parents=True, exist_ok=True)
+    cddis = have_earthdata_login()
+    log.info("  orbit source: %s", "NASA CDDIS, then ESA" if cddis else
+             "ESA (add an Earthdata login to ~/.netrc to use NASA CDDIS first)")
     need = sorted({d + timedelta(days=k) for d in days for k in (-1, 0, 1)})
     unavailable: set[date] = set()
-    for i, d in enumerate(need, 1):
-        try:
-            # Same file names gnssvod looks for when it computes Azimuth /
-            # Elevation (product "gfz", clock for a 15 s interval).
-            sp3 = sp3FileName(d, "gfz", str(aux))
-            clk = clockFileName(d, 15, "gfz", str(aux))
-            if not (Path(sp3).exists() and Path(clk).exists()):
-                log.info("  orbits %d/%d: %s", i, len(need), d)
-            get_sp3(sp3)       # no-op if already present
-            get_clock(clk)
-            if not (Path(sp3).exists() and Path(clk).exists()):
-                raise FileNotFoundError("download did not produce the file")
-        except BaseException as exc:          # gnssvod raises Warning / SystemExit
-            if isinstance(exc, KeyboardInterrupt):
-                raise
-            # Usually the last day or two: GFZ publishes rapid orbits with a
-            # delay of about a day.
-            log.warning("  orbits for %s not available (%s)", d, exc)
-            unavailable.add(d)
+
+    # gnssvod downloads over FTP with no timeout of its own: a stalled
+    # transfer from the ESA server once hung a run for 18 hours. A default
+    # socket timeout makes a stalled or missing file fail after
+    # ORBIT_TIMEOUT_S seconds instead; that day is then held back and
+    # retried on the next run.
+    previous_timeout = socket.getdefaulttimeout()
+    socket.setdefaulttimeout(ORBIT_TIMEOUT_S)
+    try:
+        # The ESA server fails intermittently: a file reported "not found"
+        # or timed out one minute often downloads fine the next. So failed
+        # days get ORBIT_ATTEMPTS passes in total before being held back.
+        todo = need
+        for attempt in range(1, ORBIT_ATTEMPTS + 1):
+            failed: list[date] = []
+            if attempt > 1:
+                log.info("  retrying %d day(s) of orbits (attempt %d of %d)",
+                         len(todo), attempt, ORBIT_ATTEMPTS)
+                time.sleep(ORBIT_RETRY_PAUSE_S)
+            for i, d in enumerate(todo, 1):
+                if not _fetch_orbit_day(d, aux, i, len(todo), get_sp3, get_clock,
+                                        sp3FileName, clockFileName,
+                                        warn=(attempt == ORBIT_ATTEMPTS),
+                                        cddis=cddis):
+                    failed.append(d)
+            todo = failed
+            if not todo:
+                break
+        unavailable.update(todo)
+    finally:
+        socket.setdefaulttimeout(previous_timeout)
     return unavailable
 
 
@@ -623,15 +737,16 @@ def cmd_preprocess(args, deps: list[Deployment], paths: Paths) -> int:
         return 0
 
     # 2) Orbits, one at a time, before any worker starts. Files whose
-    #    orbits are not published yet are held back for a later run.
+    #    orbits could not be downloaded are held back for a later run.
     log.info("Fetching orbit / clock files")
     unavailable = prefetch_orbits({j.day for j in jobs}, paths.aux)
     if unavailable:
         held = [j for j in jobs
                 if any(j.day + timedelta(days=k) in unavailable for k in (-1, 0, 1))]
         if held:
-            log.warning("%d file(s) wait for orbits not yet published; they will "
-                        "be picked up on a later run", len(held))
+            log.warning("%d file(s) held back: orbit files for their days could not "
+                        "be downloaded (not published yet, or the server refused); "
+                        "they will be picked up on a later run", len(held))
             jobs = [j for j in jobs if j not in held]
 
     # 3) Process in parallel. Results are logged as they finish (not in

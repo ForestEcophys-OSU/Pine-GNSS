@@ -13,3 +13,4 @@ pyyaml
 # Optional / commented packages used in notebooks
 # georinex
 # qgrid
+pygam
