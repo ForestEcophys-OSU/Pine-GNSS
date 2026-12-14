@@ -172,6 +172,23 @@ its standard error, intercept, R², p, reduced-major-axis slope and Spearman's r
 (`fetch` downloads the PhenoCam products; `corr` and `neff` give correlations with an effective sample
 size for autocorrelated series).
 
+**`gnss_tower.py`** (internal, preliminary) compares daily VOD with the site's flux tower (air
+temperature, daytime VPD, ET) and the sub-canopy soil moisture profiles, read from the project's site
+data folder (not in this repository). It flags frozen-canopy VOD (air below 0 °C in the previous 2 h)
+and leaves it out of the daily values, and tabulates the early-morning VOD drop by the night's minimum
+temperature.
+
+| Function | Role |
+|---|---|
+| `read_tower`, `read_soil` | half-hourly tower file (ET gaps filled from FH2O) and SoilVue layers |
+| `frozen_flag` | 15-min frozen-canopy flag from tower air temperature |
+| `daily_drivers` | daily air temperature, daytime VPD, ET total and soil water per layer |
+| `freeze_dips` | morning (03–08 h) minus afternoon (13–19 h) VOD per night |
+| `scatter_grid` | VOD against each driver, per stand, with r and effective-sample-size p |
+| `wetting_events` | VOD after rain, with events marked by jumps in 0–10 cm soil water (no rain gauge) |
+| `dew_nights` | overnight and morning VOD change by the night's highest humidity |
+| `midday_test` | midday minus pre-dawn VOD on dry days, by VPD (the water-status test) |
+
 **`gnss_figures.py`** makes publication figures: hemispheric sky maps of mean VOD per cell for any
 period, and time-lapse animations.
 
@@ -221,6 +238,7 @@ analysis that `gnss_weekly.py` reproduces.
 |---|---|
 | `scripts/run_weekly.sh` | weekly run: pull, preprocess, VOD, analyses, report, copy to Box, website figures. Runs only at night and only when the last good run is 6+ days old; `--force`, `--no-pull` and `--check` override |
 | `scripts/run_gnss.sh` | wrapper for scheduled pulls, with a single-instance lock and its own log |
+| `scripts/publish_site.sh` | publish the week's website figures: commits only the two figures and the date line in `docs/index.html` straight to `main` (from a separate checkout, so the working branch is untouched); page edits still go through a pull request. `--dry-run` shows what would change |
 | `scripts/install_weekly.sh`, `scripts/install_schedule.sh` | install the weekly and pull schedules (macOS launchd) |
 | `scripts/launchd/*.plist` | launchd templates used by the installers |
 

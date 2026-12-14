@@ -10,6 +10,8 @@ Runs, for every forest receiver in the metadata CSV that has VOD data:
   4. regressions of daily mean VOD between stands (gnss_vod_regression.py)
   5. hemi-plots of mean VOD per sky cell over the record (gnss_figures.py hemi)
   6. daily VOD against PhenoCam greenness for the site (gnss_phenocam.py)
+  7. daily VOD against the flux tower (air temperature, VPD, ET) and soil
+     moisture, and the frozen-canopy morning dips (gnss_tower.py)
 then writes one self-contained HTML report (figures embedded), overwritten on
 every run:  <vod dir>/<site>/report/<site>_weekly_report.html
 
@@ -141,6 +143,9 @@ def analyses(site: str, vod: Path, stands: list[dict]) -> dict:
     # PhenoCam greenness (downloads the site's latest daily products)
     run("gnss_phenocam.py", [*common, *lab])
 
+    # flux tower and soil moisture (Box SiteData/<site>/, newest files)
+    run("gnss_tower.py", [*common, *lab])
+
     # hemi-plots per unit over the whole record with data
     allrx = [rx for s in stands for rx in s["units"]]
     dates = pd.read_csv(daily, usecols=["date"])["date"]
@@ -178,6 +183,109 @@ def img(path: Path, alt: str) -> str:
 
 def table(df: pd.DataFrame) -> str:
     return df.to_html(index=False, border=0, na_rep="", escape=True)
+
+
+def tower_section(site: str, base: Path, labels: dict, order: list) -> str:
+    """Flux tower and soil moisture section (outputs of gnss_tower.py)."""
+    d = base / "tower"
+    H = ["<h2>VOD, flux tower and soil moisture</h2><p class='note'>Tower: half-hourly air "
+         "temperature, VPD (daytime mean, SW<sub>in</sub> &gt; 10 W m<sup>-2</sup>) and ET (daily "
+         "total; ET and FH2O are the same flux in two units, ET = 0.0648 &times; FH2O, so gaps in ET "
+         "are filled from FH2O). Soil: sub-canopy SoilVue profiles (3 probes), layers 0&ndash;10, "
+         "20&ndash;40 and 50&ndash;100 cm. Times in local standard time (UTC&minus;8). Daily VOD "
+         "leaves out frozen-canopy values (air below 0 &deg;C in the previous 2 h); days without tower "
+         "temperature get no daily VOD. 'No spikes' = daily values without the common-mode spike days; "
+         "'day-to-day' = departures of both series from their 15-day running median (the seasonal "
+         "cycle removed). p uses the lag-1 effective sample size.</p>",
+         "<div class='warn'><b>What the tower and soil data show</b> (interpretation written 11 Dec 2026 "
+         "from tower data to 8 Nov 2026; revisit when newer tower data arrive)."
+         "<ul>"
+         "<li><b>Clear: canopy freezing.</b> On nights below about &minus;1 &deg;C VOD drops 0.1&ndash;0.27 "
+         "within 2&ndash;3 h of air reaching 0 &deg;C and recovers about 1 h after thaw. The drop goes below "
+         "the previous afternoon's level, so liquid water <i>inside</i> needles and twigs is freezing; frost "
+         "(surface ice) alone would not do this.</li>"
+         "<li><b>Clear: rain water on the canopy.</b> After a wetting event VOD rises by up to about 0.24 within "
+         "hours and is mostly gone within 1&ndash;2 days, while the air dries: intercepted water evaporating.</li>"
+         "<li><b>Not detected: dew.</b> Nights near saturation show no overnight VOD rise beyond the "
+         "night-to-night noise (about 0.01).</li>"
+         "<li><b>Not detected: a sub-daily water-status signal.</b> On dry days the midday VOD drop does not "
+         "deepen with VPD, as it would if needle water content followed daily water stress.</li>"
+         "<li><b>Unexplained.</b> Day to day, VOD is lower on high-VPD days and higher when surface soil wets. "
+         "Both fit canopy surface wetness (humid days are also the misty or lightly rainy days) and are "
+         "not shown to be tree water status. Across the season VOD follows ET and deep soil water, but these "
+         "share the seasonal cycle with air temperature and autumn needle shed, so they are not evidence "
+         "of a cause.</li>"
+         "<li><b>Open: a slower canopy signal.</b> VOD follows PhenoCam greenness (GCC) at the 15-day scale "
+         "(see the PhenoCam section), which points to a seasonal canopy signal that may include water status "
+         "as well as needle phenology and biomass. The hourly-to-daily micrometeorology above does not "
+         "resolve it. Separating these needs sap flow or needle water potential, needle-fall data and a "
+         "rain gauge.</li>"
+         "</ul></div>"]
+    f = d / f"{site}_VOD1_tower_freeze.csv"
+    if f.exists():
+        t = pd.read_csv(f).rename(columns={"night_min_TA_C": "Night min air temp (°C)",
+                                           "nights": "Nights", "all": "Mean of stands"})
+        t = t.rename(columns={k: labels.get(k, k).split(":")[0] for k in order})
+        H.append("<h3>Frozen canopy: morning (03&ndash;08 h) minus afternoon (13&ndash;19 h) VOD1, "
+                 "by the night's minimum air temperature</h3>" + table(t.round(3)))
+    H.append(img(d / f"{site}_VOD1_tower_freeze.png", "Composite of freezing nights"))
+    f = d / f"{site}_VOD1_tower_correlation.csv"
+    if f.exists():
+        c = pd.read_csv(f)
+        dn = {"VPD_day": "VPD daytime", "ET": "ET", "VWC_0_10": "Soil water 0-10 cm",
+              "VWC_20_40": "Soil water 20-40 cm", "VWC_50_100": "Soil water 50-100 cm",
+              "TA": "Air temperature"}
+        c = c.assign(Stand=c["stand"].map(lambda k: labels.get(k, k).split(":")[0]),
+                     Driver=c["driver"].map(dn),
+                     cell=c.apply(lambda r: f"{r['r']:+.2f} (p {r['p_eff']:.3f}, n_eff {r['n_eff']:.0f})"
+                                  if pd.notna(r.get("r")) else "", axis=1))
+        for kind in ["no spikes", "day-to-day", "pre-dawn, no spikes"]:
+            t = c[c["series"] == kind].pivot_table(index="Driver", columns="Stand", values="cell",
+                                                   aggfunc="first", sort=False)
+            if not t.empty:
+                t.columns.name = None
+                H.append(f"<h3>Pearson r, VOD1 vs tower and soil: {kind}</h3>" + table(t.reset_index()))
+    # surface water and water-status tests
+    f = d / f"{site}_VOD1_tower_wetting.csv"
+    if f.exists():
+        w = pd.read_csv(f)
+        if len(w):
+            w = w.rename(columns={"onset": "Onset", "soil_jump": "0-10 cm jump (m³/m³)", "peak": "Peak",
+                                  "peak_h": "Peak at (h)", "more_rain_within_6d": "More rain within 6 d",
+                                  **{c: f"{c[1:]} h" for c in w.columns if c.startswith("h") and c[1:].isdigit()}})
+            H.append("<h3>Wetting (rain) events: VOD1 minus each stand's 48 h pre-event mean, mean of "
+                     "stands</h3><p class='note'>Events are marked by a rise in 0&ndash;10 cm soil water "
+                     "(no rain gauge, so onset times are approximate); only events of +0.01 m³/m³ or more are "
+                     "shown. Events with more rain within 6 days cannot show the decay.</p>" + table(w.round(3)))
+    H.append(img(d / f"{site}_VOD1_tower_wetting.png", "VOD after wetting events"))
+    f = d / f"{site}_VOD1_tower_dew.csv"
+    if f.exists():
+        t = pd.read_csv(f).rename(columns={"night_max_RH": "Night's highest RH (%)", "nights": "Nights",
+                                           "overnight": "Overnight (04-07 h minus 20-23 h)",
+                                           "morning": "Morning (10-14 h minus 04-07 h)"})
+        st = pd.read_csv(d / f"{site}_VOD1_tower_dew_stats.csv", index_col=0)["value"]
+        H.append("<h3>Dew: VOD1 change by the night's highest relative humidity (mean of stands)</h3>"
+                 "<p class='note'>Nights at or below 0.5 &deg;C and nights within 36 h of any wetting event "
+                 f"are left out. Dew-likely nights vs the rest: Mann&ndash;Whitney p = {st['p_overnight']:.2f} "
+                 f"overnight, {st['p_morning']:.2f} morning; night-to-night SD {st['sd_other']:.3f}.</p>"
+                 + table(t.round(4)))
+    f = d / f"{site}_VOD1_tower_midday.csv"
+    if f.exists():
+        t = pd.read_csv(f)
+        t = t.rename(columns={"midday_VPD_kPa": "Midday VPD (kPa)", "days": "Days", "mean": "Mean of stands",
+                              **{k: labels.get(k, k).split(":")[0] for k in order}})
+        rho = pd.read_csv(d / f"{site}_VOD1_tower_midday_rho.csv")
+        rtxt = ", ".join(f"{labels.get(r.stand, r.stand).split(':')[0] if r.stand != 'mean' else 'mean'} "
+                         f"&rho; {r.rho:+.2f} (p {r.p:.3f})" for r in rho.itertuples())
+        H.append("<h3>Water status: midday (12&ndash;16 h) minus pre-dawn (03&ndash;06 h) VOD1 on dry days, "
+                 "by midday VPD</h3><p class='note'>Days with RH below 95 % throughout and no frozen values. A "
+                 "water-status signal would make this more negative as VPD rises. Spearman with VPD: "
+                 f"{rtxt}.</p>" + table(t.round(4)))
+    H.append(img(d / f"{site}_VOD1_tower_timeseries.png", "VOD, air temperature, VPD, ET and soil water"))
+    H.append(img(d / f"{site}_VOD1_tower_scatter.png", "Scatter of daily VOD against tower and soil"))
+    H.append(img(d / f"{site}_VOD1_tower_scatter_departures.png",
+                 "Scatter of day-to-day departures of VOD against tower and soil"))
+    return "\n".join(H)
 
 
 def run_summary(run_log: Path | None) -> str:
@@ -344,6 +452,8 @@ def build_report(site: str, vod: Path, stands, res: dict, run_log, out: Path) ->
                 t = t.reset_index()
                 H.append(f"<h3>Pearson r, VOD1 vs {pcname}</h3>" + table(t))
     H.append(img(base / "phenocam" / f"{site}_VOD1_phenocam.png", "VOD and PhenoCam greenness"))
+
+    H.append(tower_section(site, base, labels, order))
 
     H.append("<h2>Hemi-plots</h2><p class='note'>Mean VOD1 per sky cell over each unit's record "
              "(cells with more than 40 observations), sky mask not applied: canopy gaps show as "
